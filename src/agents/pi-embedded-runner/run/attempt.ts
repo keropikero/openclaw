@@ -97,6 +97,10 @@ import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { DEFAULT_BOOTSTRAP_FILENAME } from "../../workspace.js";
 import { isRunnerAbortError } from "../abort.js";
 import { isCacheTtlEligibleProvider } from "../cache-ttl.js";
+import {
+  shouldCompact,
+  proactiveCompact,
+} from "../proactive-compact-trigger.js";
 import { resolveCompactionTimeoutMs } from "../compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "../context-engine-maintenance.js";
 import { buildEmbeddedExtensionFactories } from "../extensions.js";
@@ -125,11 +129,7 @@ import {
   buildEmbeddedSystemPrompt,
   createSystemPromptOverride,
 } from "../system-prompt.js";
-import {
-  dropThinkingBlocks,
-  sanitizeThinkingForRecovery,
-  wrapAnthropicStreamWithRecovery,
-} from "../thinking.js";
+import { dropThinkingBlocks } from "../thinking.js";
 import { collectAllowedToolNames } from "../tool-name-allowlist.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
@@ -219,10 +219,6 @@ export {
 
 const MAX_BTW_SNAPSHOT_MESSAGES = 100;
 
-function shouldEnableAnthropicThinkingRecovery(api: string | null | undefined): boolean {
-  return api === "anthropic-messages" || api === "bedrock-converse-stream";
-}
-
 export function resolveEmbeddedAgentStreamFn(params: {
   currentStreamFn: StreamFn | undefined;
   providerStreamFn?: StreamFn;
@@ -231,22 +227,9 @@ export function resolveEmbeddedAgentStreamFn(params: {
   sessionId: string;
   signal?: AbortSignal;
   model: EmbeddedRunAttemptParams["model"];
-  authStorage?: { getApiKey(provider: string): Promise<string | undefined> };
 }): StreamFn {
   if (params.providerStreamFn) {
-    const inner = params.providerStreamFn;
-    // The default pi-coding-agent streamFn injects apiKey from authStorage
-    // into options via modelRegistry.getApiKeyAndHeaders(). Provider-supplied
-    // stream functions bypass that default, so we replicate the injection here
-    // so the resolved credential reaches the provider's HTTP layer.
-    if (params.authStorage) {
-      const { authStorage, model } = params;
-      return async (m, context, options) => {
-        const apiKey = await authStorage.getApiKey(model.provider);
-        return inner(m, context, { ...options, apiKey: apiKey ?? options?.apiKey });
-      };
-    }
-    return inner;
+    return params.providerStreamFn;
   }
 
   const currentStreamFn = params.currentStreamFn ?? streamSimple;
@@ -961,7 +944,6 @@ export async function runEmbeddedAttempt(
         sessionId: params.sessionId,
         signal: runAbortController.signal,
         model: params.model,
-        authStorage: params.authStorage,
       });
 
       const { effectiveExtraParams } = applyExtraParamsToAgent(
@@ -1113,13 +1095,6 @@ export async function runEmbeddedAttempt(
         );
       }
 
-      if (shouldEnableAnthropicThinkingRecovery(params.model.api)) {
-        activeSession.agent.streamFn = wrapAnthropicStreamWithRecovery(
-          activeSession.agent.streamFn,
-          { id: activeSession.sessionId },
-        );
-      }
-
       if (anthropicPayloadLogger) {
         activeSession.agent.streamFn = anthropicPayloadLogger.wrapStreamFn(
           activeSession.agent.streamFn,
@@ -1145,28 +1120,6 @@ export async function runEmbeddedAttempt(
       }
 
       try {
-        if (shouldEnableAnthropicThinkingRecovery(params.model.api)) {
-          const originalMessageCount = activeSession.messages.length;
-          const { messages, prefill } = sanitizeThinkingForRecovery(activeSession.messages);
-          if (messages !== activeSession.messages) {
-            activeSession.agent.replaceMessages(messages);
-          }
-          if (messages.length !== originalMessageCount) {
-            log.warn(
-              `[session-recovery] dropped latest assistant message with incomplete thinking: sessionId=${params.sessionId}`,
-            );
-          }
-          if (prefill) {
-            // Keeping the signed-thinking turn intact is a forward-compatibility
-            // signal for future prefill-style recovery; the current fallback
-            // still comes from the one-shot stream wrapper if Anthropic rejects
-            // the replayed payload.
-            log.warn(
-              `[session-recovery] keeping latest assistant message with signed thinking and incomplete text: sessionId=${params.sessionId}`,
-            );
-          }
-        }
-
         const prior = await sanitizeSessionHistory({
           messages: activeSession.messages,
           modelApi: params.model.api,
@@ -1637,6 +1590,35 @@ export async function runEmbeddedAttempt(
               .catch((err) => {
                 log.warn(`llm_input hook failed: ${String(err)}`);
               });
+          }
+
+          // Proactive compaction: check token budget BEFORE sending the request.
+          // This avoids wasting an API call on context_too_long errors.
+          const maxContextWindow = params.model?.contextWindow ?? 128_000;
+          const proactiveCompactConfig = {
+            enabled: params.config?.defaults?.compaction?.proactiveCompactEnabled ?? true,
+            threshold: params.config?.defaults?.compaction?.proactiveCompactThreshold ?? 0.7,
+            reserveTokens: params.config?.defaults?.compaction?.reserveTokens ?? 4096,
+            keepRecentTokens: params.config?.defaults?.compaction?.keepRecentTokens ?? 8192,
+            maxHistoryShare: params.config?.defaults?.compaction?.maxHistoryShare ?? 0.5,
+          };
+          if (
+            activeSession.messages.length > 0 &&
+            shouldCompact(activeSession.messages, maxContextWindow, proactiveCompactConfig)
+          ) {
+            const compactResult = proactiveCompact(
+              activeSession.messages,
+              maxContextWindow,
+              proactiveCompactConfig,
+            );
+            if (compactResult.compacted) {
+              log.info(
+                `[proactive-compact] runId=${params.runId} sessionId=${params.sessionId}: ` +
+                  `compacted ${compactResult.droppedMessages} messages ` +
+                  `(${compactResult.droppedTokens} tokens dropped, ${compactResult.keptTokens} kept)`,
+              );
+              activeSession.agent.replaceMessages(compactResult.messages);
+            }
           }
 
           const btwSnapshotMessages = activeSession.messages.slice(-MAX_BTW_SNAPSHOT_MESSAGES);
