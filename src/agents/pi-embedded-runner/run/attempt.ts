@@ -762,6 +762,8 @@ export async function runEmbeddedAttempt(
         inputProvenance: params.inputProvenance,
         allowSyntheticToolResults: transcriptPolicy.allowSyntheticToolResults,
         allowedToolNames,
+        microCompactThreshold:
+          params.config?.agents?.defaults?.compaction?.microCompactThreshold,
       });
       trackSessionManagerAccess(params.sessionFile);
 

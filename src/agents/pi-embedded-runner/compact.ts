@@ -707,6 +707,8 @@ export async function compactEmbeddedPiSessionDirect(
         sessionKey: params.sessionKey,
         allowSyntheticToolResults: transcriptPolicy.allowSyntheticToolResults,
         allowedToolNames,
+        microCompactThreshold:
+          params.config?.agents?.defaults?.compaction?.microCompactThreshold,
       });
       compactionSessionManager = sessionManager;
       trackSessionManagerAccess(params.sessionFile);
