@@ -4,8 +4,8 @@ import type {
   PluginHookBeforeMessageWriteEvent,
   PluginHookBeforeMessageWriteResult,
 } from "../plugins/types.js";
-import { microCompactToolResult } from "./micro-compact.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { microCompactToolResult } from "./micro-compact.js";
 import {
   HARD_MAX_TOOL_RESULT_CHARS,
   truncateToolResultMessage,
@@ -81,10 +81,7 @@ function normalizePersistedToolResultName(
  * Returns the original message unchanged when under threshold or when
  * micro-compact is disabled (threshold ≤ 0 or undefined).
  */
-function applyMicroCompact(
-  message: AgentMessage,
-  threshold: number | undefined,
-): AgentMessage {
+function applyMicroCompact(message: AgentMessage, threshold: number | undefined): AgentMessage {
   if (threshold === undefined || threshold <= 0) {
     return message;
   }
@@ -97,16 +94,13 @@ function applyMicroCompact(
     return message;
   }
 
-  const result = microCompactToolResult(
-    content as string | unknown[],
-    threshold,
-  );
+  const result = microCompactToolResult(content as string | unknown[], threshold);
 
   if (!result.truncated) {
     return message;
   }
 
-  return { ...message, content: result.content as AgentMessage["content"] };
+  return { ...message, content: result.content } as AgentMessage;
 }
 
 /**

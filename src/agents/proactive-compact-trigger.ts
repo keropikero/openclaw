@@ -22,6 +22,7 @@
  */
 
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   estimateMessagesTokens,
   pruneHistoryForContextShare,
@@ -29,7 +30,6 @@ import {
   SAFETY_MARGIN,
   SUMMARIZATION_OVERHEAD_TOKENS,
 } from "./compaction.js";
-import { createSubsystemLogger } from "../logging/subsystem.js";
 
 const log = createSubsystemLogger("proactive-compact");
 
@@ -63,7 +63,12 @@ function computeProactiveThreshold(params: {
   reserveTokens: number;
   keepRecentTokens: number;
 }): number {
-  const { maxContextTokens, threshold, reserveTokens, keepRecentTokens } = params;
+  const {
+    maxContextTokens,
+    threshold,
+    reserveTokens,
+    keepRecentTokens: _keepRecentTokens,
+  } = params;
   // Usable context after reserving space for response and summarization overhead
   const usableContext =
     maxContextTokens - Math.ceil(reserveTokens * SAFETY_MARGIN) - SUMMARIZATION_OVERHEAD_TOKENS;
@@ -99,7 +104,7 @@ export function shouldCompact(
   }
 
   const threshold = config.threshold ?? 0.7;
-  const maxHistoryShare = config.maxHistoryShare ?? 0.5;
+  const _maxHistoryShare = config.maxHistoryShare ?? 0.5;
   const reserveTokens = config.reserveTokens ?? 4096;
   const keepRecentTokens = config.keepRecentTokens ?? 8192;
 

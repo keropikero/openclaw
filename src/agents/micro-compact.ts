@@ -94,10 +94,16 @@ function microCompactContentBlocks(
   blocks: unknown[],
   threshold: number,
 ): { content: unknown[]; truncated: boolean; originalSize: number } {
-  let totalChars = 0;
   let truncated = false;
   const originalSize = blocks.reduce(
-    (sum, b) => sum + (typeof b === "object" && b !== null && "text" in b && typeof (b as { text?: unknown }).text === "string" ? (b as { text: string }).text.length : 0),
+    (sum: number, b) =>
+      sum +
+      (typeof b === "object" &&
+      b !== null &&
+      "text" in b &&
+      typeof (b as { text?: unknown }).text === "string"
+        ? (b as { text: string }).text.length
+        : 0),
     0,
   );
 
@@ -141,9 +147,7 @@ function microCompactContentBlocks(
   }
 
   if (truncated || originalSize > threshold) {
-    log.debug(
-      `micro-compact: tool result blocks ${originalSize} total chars → truncated`,
-    );
+    log.debug(`micro-compact: tool result blocks ${originalSize} total chars → truncated`);
     return {
       content: result,
       truncated: true,
@@ -168,7 +172,12 @@ export function shouldMicroCompact(
   if (Array.isArray(content)) {
     let total = 0;
     for (const b of content) {
-      if (b && typeof b === "object" && "text" in b && typeof (b as { text?: unknown }).text === "string") {
+      if (
+        b &&
+        typeof b === "object" &&
+        "text" in b &&
+        typeof (b as { text?: unknown }).text === "string"
+      ) {
         total += (b as { text: string }).text.length;
       }
     }

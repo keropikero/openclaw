@@ -74,6 +74,7 @@ import { createPreparedEmbeddedPiSettingsManager } from "../../pi-project-settin
 import { applyPiAutoCompactionGuard } from "../../pi-settings.js";
 import { toClientToolDefinitions } from "../../pi-tool-definition-adapter.js";
 import { createOpenClawCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
+import { shouldCompact, proactiveCompact } from "../../proactive-compact-trigger.js";
 import { registerProviderStreamForModel } from "../../provider-stream.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
@@ -97,10 +98,6 @@ import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { DEFAULT_BOOTSTRAP_FILENAME } from "../../workspace.js";
 import { isRunnerAbortError } from "../abort.js";
 import { isCacheTtlEligibleProvider } from "../cache-ttl.js";
-import {
-  shouldCompact,
-  proactiveCompact,
-} from "../proactive-compact-trigger.js";
 import { resolveCompactionTimeoutMs } from "../compaction-safety-timeout.js";
 import { runContextEngineMaintenance } from "../context-engine-maintenance.js";
 import { buildEmbeddedExtensionFactories } from "../extensions.js";
@@ -762,8 +759,7 @@ export async function runEmbeddedAttempt(
         inputProvenance: params.inputProvenance,
         allowSyntheticToolResults: transcriptPolicy.allowSyntheticToolResults,
         allowedToolNames,
-        microCompactThreshold:
-          params.config?.agents?.defaults?.compaction?.microCompactThreshold,
+        microCompactThreshold: params.config?.agents?.defaults?.compaction?.microCompactThreshold,
       });
       trackSessionManagerAccess(params.sessionFile);
 
@@ -1598,11 +1594,12 @@ export async function runEmbeddedAttempt(
           // This avoids wasting an API call on context_too_long errors.
           const maxContextWindow = params.model?.contextWindow ?? 128_000;
           const proactiveCompactConfig = {
-            enabled: params.config?.defaults?.compaction?.proactiveCompactEnabled ?? true,
-            threshold: params.config?.defaults?.compaction?.proactiveCompactThreshold ?? 0.7,
-            reserveTokens: params.config?.defaults?.compaction?.reserveTokens ?? 4096,
-            keepRecentTokens: params.config?.defaults?.compaction?.keepRecentTokens ?? 8192,
-            maxHistoryShare: params.config?.defaults?.compaction?.maxHistoryShare ?? 0.5,
+            enabled: params.config?.agents?.defaults?.compaction?.proactiveCompactEnabled ?? true,
+            threshold:
+              params.config?.agents?.defaults?.compaction?.proactiveCompactThreshold ?? 0.7,
+            reserveTokens: params.config?.agents?.defaults?.compaction?.reserveTokens ?? 4096,
+            keepRecentTokens: params.config?.agents?.defaults?.compaction?.keepRecentTokens ?? 8192,
+            maxHistoryShare: params.config?.agents?.defaults?.compaction?.maxHistoryShare ?? 0.5,
           };
           if (
             activeSession.messages.length > 0 &&
