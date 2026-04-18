@@ -266,12 +266,12 @@ Each Discord bot account maps to a unique `accountId`. Bind each account to an a
 {
   agents: {
     list: [
-      { id: "main", workspace: "~/.openclaw/workspace-main" },
+      { id: "orchestrator", workspace: "~/.openclaw/workspace" },
       { id: "coding", workspace: "~/.openclaw/workspace-coding" },
     ],
   },
   bindings: [
-    { agentId: "main", match: { channel: "discord", accountId: "default" } },
+    { agentId: "orchestrator", match: { channel: "discord", accountId: "default" } },
     { agentId: "coding", match: { channel: "discord", accountId: "coding" } },
   ],
   channels: {
@@ -315,12 +315,12 @@ Notes:
 {
   agents: {
     list: [
-      { id: "main", workspace: "~/.openclaw/workspace-main" },
+      { id: "orchestrator", workspace: "~/.openclaw/workspace" },
       { id: "alerts", workspace: "~/.openclaw/workspace-alerts" },
     ],
   },
   bindings: [
-    { agentId: "main", match: { channel: "telegram", accountId: "default" } },
+    { agentId: "orchestrator", match: { channel: "telegram", accountId: "default" } },
     { agentId: "alerts", match: { channel: "telegram", accountId: "alerts" } },
   ],
   channels: {

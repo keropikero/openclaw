@@ -359,6 +359,12 @@ export type AgentCompactionConfig = {
    * Default: false (silent by default).
    */
   notifyUser?: boolean;
+  /** Enable proactive compaction before each LLM request. Default: true. */
+  proactiveCompactEnabled?: boolean;
+  /** Compact when this fraction of the usable context is consumed (0.1–0.95). Default: 0.7. */
+  proactiveCompactThreshold?: number;
+  /** Character threshold for micro-compacting oversized tool results. Default: 10240 (10KB). */
+  microCompactThreshold?: number;
 };
 
 export type AgentCompactionMemoryFlushConfig = {

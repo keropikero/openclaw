@@ -5,6 +5,7 @@ import type {
   PluginHookBeforeMessageWriteResult,
 } from "../plugins/types.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { microCompactToolResult } from "./micro-compact.js";
 import {
   HARD_MAX_TOOL_RESULT_CHARS,
   truncateToolResultMessage,
@@ -74,6 +75,35 @@ function normalizePersistedToolResultName(
 }
 
 /**
+ * Apply micro-compact to a tool-result message.  Only mutates the message
+ * (returning a new object) when the content exceeds the configured threshold.
+ *
+ * Returns the original message unchanged when under threshold or when
+ * micro-compact is disabled (threshold ≤ 0 or undefined).
+ */
+function applyMicroCompact(message: AgentMessage, threshold: number | undefined): AgentMessage {
+  if (threshold === undefined || threshold <= 0) {
+    return message;
+  }
+  if ((message as { role?: string }).role !== "toolResult") {
+    return message;
+  }
+
+  const content = (message as { content?: unknown }).content;
+  if (typeof content !== "string" && !Array.isArray(content)) {
+    return message;
+  }
+
+  const result = microCompactToolResult(content as string | unknown[], threshold);
+
+  if (!result.truncated) {
+    return message;
+  }
+
+  return { ...message, content: result.content } as AgentMessage;
+}
+
+/**
  * Return the unguarded appendMessage implementation for a session manager.
  */
 export function getRawSessionAppendMessage(
@@ -82,6 +112,12 @@ export function getRawSessionAppendMessage(
   const rawAppend = (sessionManager as SessionManagerWithRawAppend)[RAW_APPEND_MESSAGE];
   return rawAppend ?? sessionManager.appendMessage.bind(sessionManager);
 }
+
+/**
+ * Effective tool result character threshold below which micro-compact
+ * will not truncate.  Falls back to the module default when omitted.
+ */
+export const DEFAULT_MICRO_COMPACT_THRESHOLD_CHARS = 10_240;
 
 export function installSessionToolResultGuard(
   sessionManager: SessionManager,
@@ -118,6 +154,12 @@ export function installSessionToolResultGuard(
     beforeMessageWriteHook?: (
       event: PluginHookBeforeMessageWriteEvent,
     ) => PluginHookBeforeMessageWriteResult | undefined;
+    /**
+     * Micro-compact threshold in characters.  Tool result content exceeding this
+     * size is truncated before persistence.  Set to 0 or undefined to disable.
+     * Defaults to {@link DEFAULT_MICRO_COMPACT_THRESHOLD_CHARS}.
+     */
+    microCompactThreshold?: number;
   },
 ): {
   flushPendingToolResults: () => void;
@@ -211,9 +253,13 @@ export function installSessionToolResultGuard(
         pendingState.delete(id);
       }
       const normalizedToolResult = normalizePersistedToolResultName(nextMessage, toolName);
+      // Micro-compact: first-line truncation for oversized tool results before
+      // they ever hit the session file.  Runs before the hard cap so that
+      // genuinely massive outputs are brought down early.
+      const microCompacted = applyMicroCompact(normalizedToolResult, opts?.microCompactThreshold);
       // Apply hard size cap before persistence to prevent oversized tool results
       // from consuming the entire context window on subsequent LLM calls.
-      const capped = capToolResultSize(persistMessage(normalizedToolResult));
+      const capped = capToolResultSize(persistMessage(microCompacted));
       const persisted = applyBeforeWriteHook(
         persistToolResult(capped, {
           toolCallId: id ?? undefined,

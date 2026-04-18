@@ -142,6 +142,12 @@ export const AgentDefaultsSchema = z
           .strict()
           .optional(),
         notifyUser: z.boolean().optional(),
+        /** Enable proactive compaction before each LLM request (default: true). */
+        proactiveCompactEnabled: z.boolean().optional(),
+        /** Compact when this fraction of the usable context is consumed (0.1–0.95, default: 0.7). */
+        proactiveCompactThreshold: z.number().min(0.1).max(0.95).optional(),
+        /** Character threshold for micro-compacting oversized tool results (default: 10240 = 10KB). */
+        microCompactThreshold: z.number().int().positive().optional(),
       })
       .strict()
       .optional(),
